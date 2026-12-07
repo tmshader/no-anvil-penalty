@@ -2,7 +2,7 @@
 Removes the "Prior Work" penalty from anvils to make repairing and enchanting your gear cheaper
 
 ## Supported versions:
-- Minecraft: 26.1 or newer
+- Minecraft: 1.16 or newer
 - Fabric: 0.20.1 or newer (Fabric API is not required)
 
 ## Links:

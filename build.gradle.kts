@@ -1,95 +1,81 @@
 plugins {
-    id("net.fabricmc.fabric-loom") version "1.19-SNAPSHOT"
-    id("com.modrinth.minotaur") version "2.+"
-    id("maven-publish")
+    id("net.fabricmc.fabric-loom-remap")
+    id("com.modrinth.minotaur")
 }
 
-version = project.property("mod_version") as String
+val mcVersion = stonecutter.current.version
+val isPre117 = stonecutter.compare(mcVersion, "1.17") < 0
+val isPost1205 = stonecutter.compare(mcVersion, "1.20.5") >= 0
+val targetJavaVersion = if (isPre117) 8 else 21
+
+val rangeLabel = if (isPost1205) "1.20.5-1.21.11" else "1.16-1.20.4"
+val mcRange = if (isPost1205) ">=1.20.5 <26.1" else ">=1.16 <1.20.5"
+
+version = "${project.property("mod_version")}+$rangeLabel"
 group = project.property("maven_group") as String
 
 base {
     archivesName.set(project.property("archives_base_name") as String)
 }
 
-val targetJavaVersion = 25
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
-    // withSourcesJar()
-}
-
-repositories {
-    // Add repositories to retrieve artifacts from in here.
-    // You should only use this when depending on other mods because
-    // Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
-    // for more information about repositories.
 }
 
 dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft("com.mojang:minecraft:${project.property("minecraft_version")}")
-    implementation("net.fabricmc:fabric-loader:${project.property("loader_version")}")
+    minecraft("com.mojang:minecraft:$mcVersion")
+    mappings(loom.officialMojangMappings())
+    modImplementation("net.fabricmc:fabric-loader:${project.property("loader_version")}")
 }
 
 tasks.processResources {
+    val loaderVersion = project.property("loader_version") as String
     inputs.property("version", project.version)
-    inputs.property("minecraft_version", project.property("minecraft_version") as String)
-    inputs.property("loader_version", project.property("loader_version") as String)
+    inputs.property("mc_range", mcRange)
+    inputs.property("loader_version", loaderVersion)
+    inputs.property("java_version", targetJavaVersion)
     filteringCharset = "UTF-8"
 
-    filesMatching("fabric.mod.json") {
+    filesMatching(listOf("fabric.mod.json", "no_anvil_penalty.mixins.json")) {
         expand(
             "version" to project.version,
-            "minecraft_version" to project.property("minecraft_version") as String,
-            "loader_version" to project.property("loader_version") as String
+            "mc_range" to mcRange,
+            "loader_version" to loaderVersion,
+            "java_version" to targetJavaVersion
         )
     }
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    // ensure that the encoding is set to UTF-8, no matter what the system default is
-    // this fixes some edge cases with special characters not displaying correctly
-    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
-    // If Javadoc is generated, this must be specified in that task too.
     options.encoding = "UTF-8"
-    options.release.set(targetJavaVersion)
+    if (targetJavaVersion >= 9) {
+        options.release.set(targetJavaVersion)
+    }
 }
 
 tasks.jar {
-    from("LICENSE")
-}
-
-// configure the maven publication
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            artifactId = project.property("archives_base_name") as String
-            from(components["java"])
-        }
-    }
-
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
-    repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // retrieving dependencies.
-    }
+    from(rootProject.file("LICENSE"))
 }
 
 modrinth {
     projectId.set("no-anvil-penalty")
-    uploadFile.set(tasks.jar)
-    gameVersions.addAll("26.1", "26.1.1", "26.1.2", "26.2", "26.3")
-    syncBodyFrom.set(rootProject.file("README.md").readText())
+    uploadFile.set(tasks.remapJar)
+    loaders.add("fabric")
+    if (isPost1205) {
+        gameVersions.addAll(
+            "1.20.5", "1.20.6",
+            "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11"
+        )
+    } else {
+        gameVersions.addAll(
+            "1.16", "1.16.1", "1.16.2", "1.16.3", "1.16.4", "1.16.5",
+            "1.17", "1.17.1",
+            "1.18", "1.18.1", "1.18.2",
+            "1.19", "1.19.1", "1.19.2", "1.19.3", "1.19.4",
+            "1.20", "1.20.1", "1.20.2", "1.20.3", "1.20.4"
+        )
+    }
     changelog.set(if (rootProject.file("changelog.md").exists()) rootProject.file("changelog.md").readText() else null)
-    versionNumber.set("v" + rootProject.version as String)
-    versionName.set("No Anvil Penalty v" + rootProject.version as String + " for Fabric 26.x")
-}
-
-tasks.modrinth {
-    dependsOn(tasks.modrinthSyncBody)
+    versionNumber.set("v${project.version}")
+    versionName.set("No Anvil Penalty v${project.property("mod_version")} for Fabric $rangeLabel")
 }
